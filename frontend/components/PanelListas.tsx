@@ -1,7 +1,8 @@
 'use client';
 
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import type { EstadoVisual, VehiculoVisual } from '@/lib/tipos';
+import type { EstadoVisual, FilaMantenimiento, VehiculoVisual } from '@/lib/tipos';
+import { api } from '@/lib/api';
 import {
   BORDE_VACIO, claseOcupacion, COLOR_AVERIA, COLOR_OCUPACION, ETIQUETA_OCUPACION, ETIQUETA_SEMAFORO, fechaHoraCorta, numero,
   semaforo, type SemaforoOcupacion,
@@ -12,7 +13,7 @@ import {
 } from './MapaOperacion';
 import { IconoMini } from './Iconos';
 
-export type PestanaPanel = 'transporte' | 'almacenes' | 'envios';
+export type PestanaPanel = 'transporte' | 'almacenes' | 'envios' | 'mantenimiento';
 
 interface Props {
   estado: EstadoVisual;
@@ -547,9 +548,101 @@ function ListaEnvios({ estado, minutoAhora, seleccion, onAbrir, enfocar }: Props
   );
 }
 
+/** Tiempo que falta (en dias, horas o minutos) hasta un instante del reloj de la corrida. */
+function faltaTexto(ms: number): string {
+  const min = Math.max(0, Math.round(ms / 60000));
+  if (min >= 24 * 60) {
+    const d = Math.floor(min / (24 * 60));
+    return `en ${d} día${d === 1 ? '' : 's'}`;
+  }
+  if (min >= 60) return `en ${Math.floor(min / 60)} h`;
+  return `en ${min} min`;
+}
+
 /**
- * Panel izquierdo plegable de Panorama: listas de Transporte, Almacenes y Envios, vinculadas con el mapa en
- * ambos sentidos y con los filtros de semaforo compartidos.
+ * Reporte de mantenimiento preventivo: proximo mantenimiento de cada unidad, el mas cercano primero, con las que
+ * estan hoy en mantenimiento resaltadas arriba. Se consulta al backend solo mientras la pestana esta abierta.
+ */
+function ListaMantenimiento({ estado, minutoAhora, seleccion, onAbrir, enfocar }: Props) {
+  const [filas, setFilas] = useState<FilaMantenimiento[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [tipo, setTipo] = useState<'' | 'Auto' | 'Moto' | 'Bicicleta'>('');
+  const filaSel = useRef<HTMLTableRowElement>(null);
+  const idSel = seleccion?.tipo === 'vehiculo' ? seleccion.id : null;
+  // se vuelve a consultar al cambiar el dia de la corrida (el mantenimiento dura un dia completo)
+  const diaCorrida = Math.floor((estado.inicioMs + minutoAhora() * 60000) / 86_400_000);
+
+  useEffect(() => {
+    let vigente = true;
+    api.mantenimientos()
+      .then((f) => { if (vigente) { setFilas(f); setError(null); } })
+      .catch((e) => { if (vigente) setError(e instanceof Error ? e.message : 'No se pudo cargar el reporte'); });
+    return () => { vigente = false; };
+  }, [diaCorrida, estado.inicioMs]);
+
+  useEffect(() => {
+    filaSel.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [idSel]);
+
+  if (error && !filas) return <p className="error-texto">{error}</p>;
+  if (!filas) return <p className="empty-hint">Cargando reporte…</p>;
+
+  const ahoraMs = estado.inicioMs + minutoAhora() * 60000;
+  const visibles = filas.filter((f) => !tipo || f.tipo === tipo);
+  const hoy = filas.filter((f) => f.enMantenimiento).length;
+  return (
+    <>
+      <p className="hint" style={{ margin: '0 0 6px' }}>
+        {hoy === 0 ? 'Ninguna unidad está hoy en mantenimiento.' : `${hoy} unidad${hoy === 1 ? '' : 'es'} hoy en mantenimiento (resaltadas).`}{' '}
+        El mantenimiento dura el día completo (00:00–23:59) en el almacén base.
+      </p>
+      <div className="panel-fila">
+        <span className="hint">Tipo:</span>
+        <select value={tipo} onChange={(e) => setTipo(e.target.value as typeof tipo)}>
+          <option value="">Todos</option>
+          <option value="Auto">Autos</option>
+          <option value="Moto">Motos</option>
+          <option value="Bicicleta">Bicicletas</option>
+        </select>
+        <span className="hint">· clic en una fila para ubicar la unidad</span>
+      </div>
+      <div className="tabla-panel">
+        <table className="daily-table tabla-compacta">
+          <thead>
+            <tr><th>Unidad</th><th>Próximo mantenimiento</th><th className="num">Falta</th><th>Almacén base</th></tr>
+          </thead>
+          <tbody>
+            {visibles.map((f) => {
+              const sel = f.unidad === idSel;
+              const v = estado.vehiculos.find((x) => x.id === f.unidad);
+              return (
+                <tr key={f.unidad} ref={sel ? filaSel : undefined}
+                  className={'fila-click' + (sel ? ' fila-sel' : '') + (f.enMantenimiento ? ' fila-mant-hoy' : '')}
+                  onClick={() => {
+                    if (v) { const [x, y] = posicionActual(v, minutoAhora()); enfocar(x, y); }
+                    onAbrir({ tipo: 'vehiculo', id: f.unidad });
+                  }}>
+                  <td><b>{f.unidad}</b><div className="hint">{f.tipo}</div></td>
+                  <td className="num-tab">
+                    {f.enMantenimiento ? <b>En mantenimiento hasta {f.fin?.slice(-5)}</b> : f.inicio ?? 'Sin programar'}
+                    {f.enMantenimiento && f.estado !== 'Mantenimiento preventivo' && <div className="hint">{f.estado}</div>}
+                  </td>
+                  <td className="num">{f.enMantenimiento ? 'Hoy' : f.inicioMs != null ? faltaTexto(f.inicioMs - ahoraMs) : '—'}</td>
+                  <td>{f.almacenBase}</td>
+                </tr>
+              );
+            })}
+            {!visibles.length && <tr><td colSpan={4} className="empty-hint">Ninguna unidad de este tipo.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
+/**
+ * Panel izquierdo plegable de Panorama: listas de Transporte, Almacenes, Envios y el reporte de Mantenimiento,
+ * vinculadas con el mapa en ambos sentidos y con los filtros de semaforo compartidos.
  */
 export default function PanelListas(props: Props) {
   const { pestana, setPestana, onCerrar } = props;
@@ -557,7 +650,7 @@ export default function PanelListas(props: Props) {
     <aside className="panel-listas" onPointerDown={(e) => e.stopPropagation()} aria-label="Listas de la operación">
       <div className="panel-listas-cab">
         <nav className="panel-tabs">
-          {([['transporte', 'Transporte'], ['almacenes', 'Almacenes'], ['envios', 'Envíos']] as const).map(([id, t]) => (
+          {([['transporte', 'Transporte'], ['almacenes', 'Almacenes'], ['envios', 'Envíos'], ['mantenimiento', 'Mantenimiento']] as const).map(([id, t]) => (
             <button key={id} className={'panel-tab' + (pestana === id ? ' activo' : '')} onClick={() => setPestana(id)}>{t}</button>
           ))}
         </nav>
@@ -567,6 +660,7 @@ export default function PanelListas(props: Props) {
         {pestana === 'transporte' && <ListaTransporte {...props} />}
         {pestana === 'almacenes' && <ListaAlmacenes {...props} />}
         {pestana === 'envios' && <ListaEnvios {...props} />}
+        {pestana === 'mantenimiento' && <ListaMantenimiento {...props} />}
       </div>
     </aside>
   );

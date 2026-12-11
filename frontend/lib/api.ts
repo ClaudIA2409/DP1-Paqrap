@@ -9,6 +9,7 @@ import type {
   DetallePedido,
   DetalleVehiculo,
   EstadoVisual,
+  FilaMantenimiento,
   FilaPedido,
   ParametrosCorrida,
   ResumenArchivo,
@@ -77,6 +78,8 @@ export const api = {
   vehiculo: (id: string) => pedir<DetalleVehiculo>(`/api/simulacion/vehiculos/${encodeURIComponent(id)}`),
   pedido: (id: string) => pedir<DetallePedido>(`/api/simulacion/pedidos/${encodeURIComponent(id)}`),
   almacen: (id: string) => pedir<DetalleAlmacen>(`/api/simulacion/almacenes/${encodeURIComponent(id)}`),
+  /** Reporte de mantenimiento preventivo de toda la flota. */
+  mantenimientos: () => pedir<FilaMantenimiento[]>('/api/simulacion/mantenimientos'),
   alternarBloqueo: (x1: number, y1: number, x2: number, y2: number) =>
     pedir<{ bloqueado: boolean; mensaje: string }>('/api/simulacion/bloqueos', json('POST', { x1, y1, x2, y2 })),
   averia: (vehiculo: string, tipo: number, causa?: string) =>

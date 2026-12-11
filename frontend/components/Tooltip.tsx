@@ -61,6 +61,7 @@ const Tooltip = forwardRef<TooltipApi, { estado: EstadoVisual; minuto: () => num
           <b>{v.carga} / {v.capacidad} ({Math.round(ocup.pct)} %) <span className={claseOcupacion(ocup.sem)}>{ETIQUETA_OCUPACION[ocup.sem]}</span></b></div>
         {sem && <div className="tt-row"><span>Urgencia de plazo</span><b>{ETIQUETA_SEMAFORO[sem]}</b></div>}
         <div className="tt-row"><span>Próxima parada</span><b>{v.destino || '—'}</b></div>
+        {v.alimentacion && <div className="tt-row"><span>Alimentación (turno)</span><b>{v.alimentacion}</b></div>}
       </>
     );
   } else if (s.tipo === 'pedido') {

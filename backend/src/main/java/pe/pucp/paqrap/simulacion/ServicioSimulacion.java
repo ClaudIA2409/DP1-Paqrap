@@ -63,6 +63,9 @@ public class ServicioSimulacion {
             throw new IllegalStateException("Ya hay una corrida en curso. Deténgala antes de iniciar otra.");
         }
         ParametrosCorrida p = solicitud == null ? new ParametrosCorrida() : solicitud.copia();
+        // La operacion dia a dia no es una simulacion: siempre arranca con la hora del servidor (Lima) en el momento
+        // de iniciar, sin importar la fecha que traiga el formulario.
+        if (p.getEscenario() == Escenario.TIEMPO_REAL) p.setFechaInicio(ParametrosCorrida.fechaInicioPorDefecto(Escenario.TIEMPO_REAL));
         p.normalizar();
         String id = "C-" + LocalDateTime.now(ParametrosCorrida.ZONA_LIMA).format(ID) + "-"
                 + Integer.toHexString(ThreadLocalRandom.current().nextInt(0x1000, 0xffff)).toUpperCase(Locale.ROOT);
@@ -132,6 +135,11 @@ public class ServicioSimulacion {
         DetalleVisual.Vehiculo d = motor().detalleVehiculo(id.toUpperCase(Locale.ROOT));
         if (d == null) throw new NoSuchElementException("No existe la unidad " + id + ".");
         return d;
+    }
+
+    /** Reporte de mantenimiento preventivo de toda la flota en la corrida actual. */
+    public java.util.List<DetalleVisual.Mantenimiento> reporteMantenimiento() {
+        return motor().reporteMantenimiento();
     }
 
     public DetalleVisual.Pedido detallePedido(String id) {

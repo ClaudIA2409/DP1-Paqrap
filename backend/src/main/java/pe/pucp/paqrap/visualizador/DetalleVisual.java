@@ -48,7 +48,16 @@ public final class DetalleVisual {
                            String turnoActual, String proximoMantenimiento, String averia, RutaDetalle ruta,
                            List<String> pedidosABordo, String proximaParada, String eta, int rutasRealizadas,
                            int entregas, double km, double costo, List<Evento> eventos, List<RutaAnterior> rutasAnteriores,
-                           List<AfectadoAveria> afectadosAveria, String rescate) {
+                           List<AfectadoAveria> afectadosAveria, String rescate, String alimentacionTurno,
+                           String alimentacionEstado) {
+    }
+
+    /**
+     * Fila del reporte de mantenimiento preventivo: proximo mantenimiento de una unidad (o el vigente).
+     * {@code inicioMs}/{@code finMs}: epoch en ms (null si no hay ninguno programado en el plan).
+     */
+    public record Mantenimiento(String unidad, String tipo, String almacenBase, String estado, boolean enMantenimiento,
+                                String inicio, String fin, Long inicioMs, Long finMs) {
     }
 
     public record Parte(String id, int cantidad, String estado) {

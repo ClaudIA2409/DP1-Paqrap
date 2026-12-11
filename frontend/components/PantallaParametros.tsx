@@ -214,8 +214,9 @@ export default function PantallaParametros(props: Props) {
                 .map((e) => <option key={e.id} value={e.id}>{e.etiqueta}</option>)}
             </select>
           </label>
-          <label>Fecha/hora de inicio {form.escenario === 'TIEMPO_REAL' && <span className="hint">(por defecto, ahora en Lima)</span>}
-            <input type="datetime-local" value={form.fechaInicio ?? ''} disabled={bloqueado} onChange={(e) => set('fechaInicio', e.target.value)} />
+          <label>Fecha/hora de inicio {form.escenario === 'TIEMPO_REAL' && <span className="hint">(hora del servidor al pulsar «Iniciar»)</span>}
+            <input type="datetime-local" value={form.fechaInicio ?? ''} disabled={bloqueado || form.escenario === 'TIEMPO_REAL'}
+              onChange={(e) => set('fechaInicio', e.target.value)} />
           </label>
           <label>Duración de la corrida
             <input type="text" value={duracionTexto(form)} disabled readOnly />

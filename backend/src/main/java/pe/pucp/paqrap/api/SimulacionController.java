@@ -89,6 +89,12 @@ public class SimulacionController {
         return simulacion.detalleVehiculo(id);
     }
 
+    /** Reporte de mantenimiento preventivo: proximo mantenimiento (o el vigente) de cada unidad. */
+    @GetMapping("/mantenimientos")
+    public java.util.List<DetalleVisual.Mantenimiento> mantenimientos() {
+        return simulacion.reporteMantenimiento();
+    }
+
     @GetMapping("/pedidos/{id}")
     public DetalleVisual.Pedido pedido(@PathVariable String id) {
         return simulacion.detallePedido(id);

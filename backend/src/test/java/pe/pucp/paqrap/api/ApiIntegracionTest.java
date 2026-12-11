@@ -7,6 +7,14 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
+import pe.pucp.paqrap.comun.ConversorTiempo;
+import pe.pucp.paqrap.simulacion.ParametrosCorrida;
+
+import java.time.LocalDateTime;
+
+import static org.hamcrest.Matchers.allOf;
+import static org.hamcrest.Matchers.greaterThanOrEqualTo;
+import static org.hamcrest.Matchers.lessThanOrEqualTo;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -44,11 +52,14 @@ class ApiIntegracionTest {
                         "text/plain", "linea mala\n".getBytes())))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.valido").value(false));
 
-        // corrida dia a dia (tiempo real) con un pedido registrado a mano
+        // corrida dia a dia (tiempo real) con un pedido registrado a mano; la fecha enviada se ignora: arranca
+        // con la hora del servidor
+        long ahoraMs = ConversorTiempo.aEpochMs(ConversorTiempo.aHoras(LocalDateTime.now(ParametrosCorrida.ZONA_LIMA)));
         mvc.perform(post("/api/simulacion/iniciar").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"escenario\":\"TIEMPO_REAL\",\"algoritmo\":\"ACO\",\"fechaInicio\":\"2026-10-10T10:00:00\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.escenario").value("TIEMPO_REAL"));
+                .andExpect(jsonPath("$.escenario").value("TIEMPO_REAL"))
+                .andExpect(jsonPath("$.inicioMs", allOf(greaterThanOrEqualTo(ahoraMs - 120_000L), lessThanOrEqualTo(ahoraMs + 120_000L))));
         mvc.perform(post("/api/simulacion/iniciar").contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isConflict());
         mvc.perform(post("/api/pedidos").contentType(MediaType.APPLICATION_JSON)

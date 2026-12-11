@@ -89,7 +89,8 @@ public record EstadoVisual(
                                  int carga, int capacidad, List<String> pedidos, Double holguraMinima, String destino,
                                  double[] tray, String base, Integer tipoAveria, Double finAveriaMin, Double salidaMin,
                                  Double llegadaProximaMin, Double regresoMin, List<CargaPedido> pedidosCarga,
-                                 Double retornoDesdeMin, double kmRecorridosRuta, String origen, RecojoVisual recojo) {
+                                 Double retornoDesdeMin, double kmRecorridosRuta, String origen, RecojoVisual recojo,
+                                 String alimentacion) {
     }
 
     /**

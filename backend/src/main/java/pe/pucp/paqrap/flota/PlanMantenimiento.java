@@ -36,8 +36,8 @@ public class PlanMantenimiento {
 
     private static final Pattern LINEA = Pattern.compile("^(\\d{4})(\\d{2})(\\d{2}):(T[AMB]\\d{2})$");
 
-    // mes -> (dia -> codigo)
-    private final Map<YearMonth, TreeMap<Integer, String>> registros = new TreeMap<>();
+    // mes -> (dia -> codigos): el mismo dia pueden entrar varias unidades a mantenimiento
+    private final Map<YearMonth, TreeMap<Integer, List<String>>> registros = new TreeMap<>();
 
     public static PlanMantenimiento vacio() {
         return new PlanMantenimiento();
@@ -79,7 +79,9 @@ public class PlanMantenimiento {
     public static PlanMantenimiento desdeRegistros(List<RegistroMantenimiento> lista) {
         PlanMantenimiento plan = new PlanMantenimiento();
         for (RegistroMantenimiento r : lista) {
-            plan.registros.computeIfAbsent(r.mes(), k -> new TreeMap<>()).put(r.dia(), r.codigoUnidad());
+            List<String> delDia = plan.registros.computeIfAbsent(r.mes(), k -> new TreeMap<>())
+                    .computeIfAbsent(r.dia(), k -> new ArrayList<>());
+            if (!delDia.contains(r.codigoUnidad())) delDia.add(r.codigoUnidad());
         }
         return plan;
     }
@@ -90,10 +92,10 @@ public class PlanMantenimiento {
      */
     public Map<String, List<double[]>> periodosDelMes(YearMonth mes) {
         Map<String, List<double[]>> periodos = new HashMap<>();
-        TreeMap<Integer, String> dias = registros.get(mes);
+        TreeMap<Integer, List<String>> dias = registros.get(mes);
         if (dias == null) {
             int posicion = (mes.getMonthValue() - 1) % 2;
-            for (Map.Entry<YearMonth, TreeMap<Integer, String>> e : registros.entrySet()) {
+            for (Map.Entry<YearMonth, TreeMap<Integer, List<String>>> e : registros.entrySet()) {
                 if ((e.getKey().getMonthValue() - 1) % 2 == posicion) {
                     dias = e.getValue();
                     break;
@@ -102,18 +104,20 @@ public class PlanMantenimiento {
         }
         if (dias == null) return periodos;
         double inicioMes = ConversorTiempo.inicioDeMes(mes);
-        for (Map.Entry<Integer, String> e : dias.entrySet()) {
+        for (Map.Entry<Integer, List<String>> e : dias.entrySet()) {
             int dia = e.getKey();
             if (dia > mes.lengthOfMonth()) continue;
             double inicio = inicioMes + (dia - 1) * 24.0;
-            periodos.computeIfAbsent(e.getValue(), k -> new ArrayList<>()).add(new double[]{inicio, inicio + 24.0});
+            for (String codigo : e.getValue()) {
+                periodos.computeIfAbsent(codigo, k -> new ArrayList<>()).add(new double[]{inicio, inicio + 24.0});
+            }
         }
         return periodos;
     }
 
     public int totalRegistros() {
         int total = 0;
-        for (TreeMap<Integer, String> m : registros.values()) total += m.size();
+        for (TreeMap<Integer, List<String>> m : registros.values()) for (List<String> l : m.values()) total += l.size();
         return total;
     }
 }

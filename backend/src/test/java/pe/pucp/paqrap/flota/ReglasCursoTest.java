@@ -86,6 +86,30 @@ class ReglasCursoTest {
         assertFalse(j.pausasOcurridas(1, inicio, hora(10, 20)).contains(hora(10, 0)));
     }
 
+    @Test
+    void laAlimentacionDelTurnoVigenteSeUbicaDentroDelTurnoActual() {
+        JornadaConductor j = new JornadaConductor(TURNOS, 1.0);
+        // 10:30 cae en el turno 07-15: TA01 come 08:00-09:00 de ese turno, TA06 13:00-14:00
+        assertEquals(hora(10, 7), j.inicioTurnoVigente(hora(10, 10) + 0.5), EPS);
+        assertEquals(hora(10, 8), j.pausaDelTurno(1, hora(10, 10) + 0.5), EPS);
+        assertEquals(hora(10, 13), j.pausaDelTurno(6, hora(10, 10) + 0.5), EPS);
+        // justo en el cambio de turno ya rige el turno nuevo
+        assertEquals(hora(10, 15), j.inicioTurnoVigente(hora(10, 15)), EPS);
+        // 02:00 pertenece al turno 23-07 que empezo el dia anterior: TA01 comio a las 00:00
+        assertEquals(hora(9, 23), j.inicioTurnoVigente(hora(10, 2)), EPS);
+        assertEquals(hora(10, 0), j.pausaDelTurno(1, hora(10, 2)), EPS);
+    }
+
+    @Test
+    void elHistorialDeAlimentacionCubreTodaLaCorrida() {
+        JornadaConductor j = new JornadaConductor(TURNOS, 1.0);
+        // del 10/09 07:00 al 15/09 07:00 (5 dias): 3 pausas por dia
+        List<Double> pausas = j.pausasOcurridas(1, hora(10, 7), hora(15, 7));
+        assertEquals(15, pausas.size());
+        assertEquals(hora(10, 8), pausas.get(0), EPS);
+        assertEquals(hora(15, 0), pausas.get(pausas.size() - 1), EPS);
+    }
+
     // ---------------- Mantenimiento preventivo ----------------
 
     @Test
@@ -101,6 +125,20 @@ class ReglasCursoTest {
         // noviembre repite el plan de septiembre, y diciembre el de octubre
         assertTrue(plan.periodosDelMes(YearMonth.of(2026, 11)).containsKey("TA01"));
         assertTrue(plan.periodosDelMes(YearMonth.of(2026, 12)).containsKey("TB10"));
+    }
+
+    @Test
+    void variasUnidadesPuedenTenerMantenimientoElMismoDia() throws IOException {
+        // el archivo publicado programa hasta 4 unidades el mismo dia; ninguna debe perderse
+        ResultadoLectura<RegistroMantenimiento> lectura = PlanMantenimiento.leer(
+                new StringReader("20260901:TA01\n20260901:TM01\n20260901:TB01\n20260902:TA02\n"));
+        PlanMantenimiento plan = PlanMantenimiento.desdeRegistros(lectura.getRegistros());
+        assertEquals(4, plan.totalRegistros());
+        Map<String, List<double[]>> sep = plan.periodosDelMes(YearMonth.of(2026, 9));
+        for (String id : List.of("TA01", "TM01", "TB01")) assertEquals(hora(1, 0), sep.get(id).get(0)[0], EPS, id);
+        assertEquals(hora(2, 0), sep.get("TA02").get(0)[0], EPS);
+        // y en la repeticion bimestral (noviembre) tambien estan todas
+        assertEquals(4, plan.periodosDelMes(YearMonth.of(2026, 11)).size());
     }
 
     @Test

@@ -115,7 +115,9 @@ export default function PantallaPanorama({ estado, minutoAhora, seleccion, onAbr
   // Un clic en el mapa lleva el panel (si esta abierto) a la lista que corresponde y resalta la fila
   useEffect(() => {
     if (!seleccion) return;
-    setPestanaPanel(seleccion.tipo === 'vehiculo' ? 'transporte' : seleccion.tipo === 'almacen' ? 'almacenes' : 'envios');
+    // en el reporte de mantenimiento, elegir una unidad no cambia de pestana
+    setPestanaPanel((p) => (seleccion.tipo === 'vehiculo' && p === 'mantenimiento' ? p
+      : seleccion.tipo === 'vehiculo' ? 'transporte' : seleccion.tipo === 'almacen' ? 'almacenes' : 'envios'));
   }, [seleccion]);
 
   useEffect(() => {

@@ -14,6 +14,7 @@ import pe.pucp.paqrap.flota.JornadaConductor;
 import pe.pucp.paqrap.flota.LectorAverias.RegistroAveria;
 import pe.pucp.paqrap.flota.LectorBloqueos.RegistroBloqueo;
 import pe.pucp.paqrap.flota.Moto;
+import pe.pucp.paqrap.flota.PlanMantenimiento;
 import pe.pucp.paqrap.flota.TipoAveria;
 import pe.pucp.paqrap.flota.TipoVehiculo;
 import pe.pucp.paqrap.flota.Turno;
@@ -345,9 +346,11 @@ public class MotorSimulacion {
         double base = ConversorTiempo.inicioDeMes(mes);
         String prefijo = String.format("%02d%02d", mes.getYear() % 100, mes.getMonthValue());
 
-        // ventas del mes
+        // ventas del mes: solo en los escenarios de simulacion. En la operacion dia a dia la tabla de envios empieza
+        // limpia y solo entran los pedidos que registra el personal (manual, mapa o carga masiva).
         List<PedidoEntrante> nuevos = new ArrayList<>();
-        for (RegistroVenta r : datos.ventas(mes)) {
+        List<RegistroVenta> ventasMes = parametros.getEscenario() == Escenario.TIEMPO_REAL ? List.of() : datos.ventas(mes);
+        for (RegistroVenta r : ventasMes) {
             double h = base + r.horasDesdeInicioDeMes();
             if (h < horaInicio - EPS || h >= horaFin) continue;
             TipoEntrega tipo = TipoEntrega.desdePlazo(r.plazoHoras());
@@ -631,20 +634,29 @@ public class MotorSimulacion {
             if (vs.getRuta() == null && vs.getAveria() == null && vs.getVehiculo().estaOperativa(t)) libres.add(vs.getVehiculo());
         }
         if (disponibles.isEmpty() || libres.isEmpty()) {
+            reasignarUrgentesSinUnidad(t);
             backlogCritico = contarCriticos(t);
             return;
         }
 
-        // Si ninguna unidad libre puede llevar un pedido completo y no puede esperar, se entrega en partes
-        for (EntregasParciales.Division d : EntregasParciales.dividir(disponibles, libres, red, t, ventanaH, capacidadMaximaFlota)) {
-            pendientes.remove(d.original());
-            pendientes.addAll(d.partes());
-            SeguimientoPedido s = pedidos.get(d.original().getIdPedidoOrigen());
-            if (s != null) {
-                s.reemplazarParte(d.original(), d.partes());
-                s.registrarEvento(t, "DIVISION", "Se entrega en " + d.partes().size() + " partes (ninguna unidad libre lo lleva completo, P13).");
+        // Si ninguna unidad libre puede llevar un pedido completo y no puede esperar, se entrega en partes.
+        // En la operacion dia a dia se hace un segundo pase en la misma planificacion: un pedido mas grande que
+        // cualquier unidad se parte primero al tamano de un auto y, si esas partes no pueden esperar y solo quedan
+        // unidades menores libres (p. ej. motos), se vuelven a partir ahora y no recien en la ventana siguiente.
+        int pases = parametros.getEscenario() == Escenario.TIEMPO_REAL ? 2 : 1;
+        for (int pase = 0; pase < pases; pase++) {
+            List<EntregasParciales.Division> divisiones = EntregasParciales.dividir(disponibles, libres, red, t, ventanaH, capacidadMaximaFlota);
+            for (EntregasParciales.Division d : divisiones) {
+                pendientes.remove(d.original());
+                pendientes.addAll(d.partes());
+                SeguimientoPedido s = pedidos.get(d.original().getIdPedidoOrigen());
+                if (s != null) {
+                    s.reemplazarParte(d.original(), d.partes());
+                    s.registrarEvento(t, "DIVISION", "Se entrega en " + d.partes().size() + " partes (ninguna unidad libre lo lleva completo, P13).");
+                }
+                pedidosDivididos++;
             }
-            pedidosDivididos++;
+            if (divisiones.isEmpty()) break;
         }
 
         ModeloRuteo modelo = new ModeloRuteo(disponibles, libres, almacenes, red, turnos, t,
@@ -672,7 +684,78 @@ public class MotorSimulacion {
             }
             despachar(vehiculoPorId.get(v.getIdVehiculo()), orden, t, causa);
         }
+        reasignarUrgentesSinUnidad(t);
         backlogCritico = contarCriticos(t);
+    }
+
+    /**
+     * Operacion dia a dia: replanificacion por prioridad. Despues de planificar, un pedido pendiente que ninguna
+     * unidad libre alcanza a atender a tiempo, y que tampoco puede esperar a que vuelva una unidad en ruta, toma la
+     * carga en transito de una unidad que va a un pedido con mas holgura: esa unidad cambia de destino hacia el
+     * pedido urgente y el pedido que cede su carga se repone desde un almacen dentro de su plazo.
+     */
+    private void reasignarUrgentesSinUnidad(double t) {
+        if (parametros.getEscenario() != Escenario.TIEMPO_REAL || pendientes.isEmpty()) return;
+        // unidades libres que quedaron sin ruta: cada una se reserva para un solo pedido urgente (los mas apretados primero)
+        List<VehiculoSim> libres = new ArrayList<>();
+        for (VehiculoSim vs : vehiculos) {
+            if (vs.getRuta() == null && vs.getAveria() == null && vs.getVehiculo().estaOperativa(t)) libres.add(vs);
+        }
+        List<Pedido> candidatos = new ArrayList<>(pendientes);
+        candidatos.sort(Comparator.comparingDouble(Pedido::getHoraLimite));
+        for (Pedido p : candidatos) {
+            if (!pendientes.contains(p) || p.getHoraLimite() <= t + EPS) continue;
+            VehiculoSim libre = unidadLibreATiempo(p, t, libres);
+            if (libre != null) {
+                libres.remove(libre);
+                continue;
+            }
+            if (llegadaMasTempranaConUnidadQueRegresa(p, t) + MARGEN_URGENCIA_H <= p.getHoraLimite()) continue;
+            intentarReasignacion(p, t, null, "Pedido priorizado sin unidad disponible a tiempo");
+        }
+    }
+
+    /** Unidad libre (de la lista) que llega a tiempo al pedido, la que llega antes; null si ninguna. */
+    private VehiculoSim unidadLibreATiempo(Pedido p, double t, List<VehiculoSim> libres) {
+        VehiculoSim mejor = null;
+        double mejorLlegada = Double.POSITIVE_INFINITY;
+        for (VehiculoSim vs : libres) {
+            Vehiculo v = vs.getVehiculo();
+            if (v.getCapacidadPaquetes() < p.getCantidadUnidades() || !v.getAlmacenBase().tieneStock(p.getCantidadUnidades())) continue;
+            double d = red.calcularDistancia(v.getAlmacenOrigen(), p.getUbicacion(), t);
+            if (Double.isInfinite(d)) continue;
+            double llegada = v.avanzar(t, v.calcularTiempoViaje(d));
+            if (llegada < mejorLlegada) {
+                mejorLlegada = llegada;
+                mejor = vs;
+            }
+        }
+        return mejorLlegada + MARGEN_URGENCIA_H <= p.getHoraLimite() ? mejor : null;
+    }
+
+    /** Margen (h) con el que se considera que una unidad llega a tiempo a un pedido. */
+    private static final double MARGEN_URGENCIA_H = 0.25;
+
+    /**
+     * Hora mas temprana en que una unidad que hoy esta en ruta llegaria al pedido saliendo del almacen al que
+     * regresa: sale en la primera planificacion periodica posterior a su regreso. Infinito si ninguna puede llevarlo.
+     */
+    private double llegadaMasTempranaConUnidadQueRegresa(Pedido p, double t) {
+        double mejor = Double.POSITIVE_INFINITY;
+        for (VehiculoSim vs : vehiculos) {
+            RutaEnCurso r = vs.getRuta();
+            Vehiculo v = vs.getVehiculo();
+            if (r == null || vs.getAveria() != null || v.getCapacidadPaquetes() < p.getCantidadUnidades()) continue;
+            double regreso = Math.max(t, r.getHoraRegreso());
+            double salida = Math.max(proximaPlanificacion, t);
+            while (salida < regreso - EPS) salida += ventanaH;
+            if (v.estaEnMantenimiento(salida)) continue;
+            Almacen a = r.getAlmacenRetorno();
+            double d = red.calcularDistancia(a.getUbicacion(), p.getUbicacion(), salida);
+            if (Double.isInfinite(d)) continue;
+            mejor = Math.min(mejor, v.avanzar(salida, v.calcularTiempoViaje(d)));
+        }
+        return mejor;
     }
 
     private void despachar(VehiculoSim vs, List<Pedido> orden, double t, String causa) {
@@ -1432,6 +1515,10 @@ public class MotorSimulacion {
      * los cede se vuelve a despachar desde un almacen dentro de su propio plazo.
      */
     private boolean intentarReasignacion(Pedido critico, double t, VehiculoSim excluido) {
+        return intentarReasignacion(critico, t, excluido, "Pedido más crítico ante una incidencia");
+    }
+
+    private boolean intentarReasignacion(Pedido critico, double t, VehiculoSim excluido, String motivo) {
         Donante mejor = null;
         double velMax = operacion.velocidadMaxima();
         for (VehiculoSim y : vehiculos) {
@@ -1473,11 +1560,11 @@ public class MotorSimulacion {
             }
         }
         if (mejor == null) return false;
-        aplicarReasignacion(mejor, critico, t);
+        aplicarReasignacion(mejor, critico, t, motivo);
         return true;
     }
 
-    private void aplicarReasignacion(Donante d, Pedido critico, double t) {
+    private void aplicarReasignacion(Donante d, Pedido critico, double t, String motivo) {
         VehiculoSim y = d.vehiculo();
         RutaEnCurso r = y.getRuta();
         Pedido b = d.parada().getParte();
@@ -1525,7 +1612,7 @@ public class MotorSimulacion {
         y.registrarEvento(t, "REASIGNACION", detalle);
         registrarEvento(t, "REASIGNACION", y.getId(), critico.getIdPedidoOrigen(), detalle);
         registrarReplanificacion(new ReasignacionCarga(t, b.getIdPedidoOrigen(), critico.getIdPedidoOrigen(), y.getId(),
-                "Pedido más crítico ante una incidencia", detalle));
+                motivo, detalle));
     }
 
     // =====================================================================
@@ -1955,7 +2042,8 @@ public class MotorSimulacion {
                         redondear(pos[0], 3), redondear(pos[1], 3), carga, v.getCapacidadPaquetes(), aBordo,
                         holguraMin == null ? null : redondear(holguraMin, 1), destino, tray, v.getAlmacenBase().getNombre(),
                         tipoAveria, finAveriaMin, salidaMin, llegadaProximaMin, regresoMin, pedidosCarga,
-                        retornoDesdeMin, redondear(kmRuta, 2), almacenOrigen, recojoVisual));
+                        retornoDesdeMin, redondear(kmRuta, 2), almacenOrigen, recojoVisual,
+                        franjaAlimentacion(v.getCorrelativo(), t)));
             }
 
             List<EstadoVisual.PedidoVisual> listaPedidos = new ArrayList<>();
@@ -2081,15 +2169,26 @@ public class MotorSimulacion {
                     eta = fecha(r.getHoraRegreso());
                 }
             }
-            // solo las pausas de alimentacion que ya ocurrieron en esta corrida (las mas recientes, ultimas 24 h)
+            // Alimentacion del turno vigente (lo que importa al operador) y, aparte, el historial de la corrida:
+            // pausas de turnos anteriores que ya ocurrieron, de la mas reciente a la mas antigua.
+            double pausaTurno = jornada.pausaDelTurno(v.getCorrelativo(), t);
+            String alimentacionTurno = franjaAlimentacion(v.getCorrelativo(), t);
+            String alimentacionEstado = alimentacionTurno == null ? null
+                    : t < pausaTurno ? "Pendiente"
+                    : t < pausaTurno + operacion.getDuracionAlimentacionH() ? "En curso" : "Terminada";
             List<String> horas = new ArrayList<>();
-            for (double h : jornada.pausasOcurridas(v.getCorrelativo(), Math.max(horaInicio, t - 24.0), t)) {
-                String fin = fecha(h + operacion.getDuracionAlimentacionH());
-                horas.add(fecha(h) + " – " + fin.substring(fin.length() - 5));
+            List<Double> ocurridas = jornada.pausasOcurridas(v.getCorrelativo(), horaInicio, t);
+            for (int i = ocurridas.size() - 1; i >= 0; i--) {
+                double h = ocurridas.get(i);
+                if (Math.abs(h - pausaTurno) < 1e-6) continue; // la del turno vigente ya se muestra aparte
+                horas.add(fecha(h) + " – " + soloHora(h + operacion.getDuracionAlimentacionH()));
             }
             String turno = "";
             for (Turno tu : turnos) if (tu.estaVigente(ConversorTiempo.horaDelDia(t))) turno = String.format("%02d:00–%02d:00", (int) tu.getHoraInicio(), (int) tu.getHoraFin());
-            double proxMant = v.limiteRetorno(t);
+            double[] mant = proximoMantenimiento(v.getIdVehiculo(), t);
+            String proximoMant = mant == null ? "Sin programar en el plan de mantenimiento"
+                    : t >= mant[0] ? "En mantenimiento hasta " + fecha(mant[1] - 1.0 / 60.0)
+                    : fecha(mant[0]);
             String averia = vs.getAveria() == null ? null : vs.getAveria().getTipo().getEtiqueta() + " · disponible desde " + fecha(vs.getAveria().getHoraDisponible());
             List<DetalleVisual.Evento> evs = new ArrayList<>();
             List<VehiculoSim.EventoUnidad> lista = vs.getEventos();
@@ -2101,10 +2200,56 @@ public class MotorSimulacion {
             return new DetalleVisual.Vehiculo(v.getIdVehiculo(), v.getTipo().getEtiqueta(), vs.estadoEn(t).getEtiqueta(), redondear(pos[0], 2),
                     redondear(pos[1], 2), v.getAlmacenBase().getNombre(), v.getCapacidadPaquetes(), r == null ? 0 : r.cargaEn(t),
                     v.getVelocidadPromedioKmH(), v.getCostoPorKm(), horas, turno,
-                    Double.isInfinite(proxMant) ? (v.estaEnMantenimiento(t) ? "Hoy (en mantenimiento)" : "Sin programar en los datos cargados") : fecha(proxMant),
+                    proximoMant,
                     averia, rutaDetalle, aBordo, proxima, eta, vs.getRutasRealizadas() + (r != null && !esContinuacion(r.getCausa()) && !r.getParadas().isEmpty() ? 1 : 0),
                     vs.getParadasEntregadas(), redondear(km, 1), redondear(km * v.getCostoPorKm(), 2), evs,
-                    rutasAnteriores(vs, null), afectadosAveria(vs, t), rescate);
+                    rutasAnteriores(vs, null), afectadosAveria(vs, t), rescate, alimentacionTurno, alimentacionEstado);
+        });
+    }
+
+    /** Franja hh:mm–hh:mm de la alimentacion de la unidad en el turno vigente; null si no hay pausa configurada. */
+    private String franjaAlimentacion(int correlativo, double t) {
+        if (operacion.getDuracionAlimentacionH() <= 0) return null;
+        double inicio = jornada.pausaDelTurno(correlativo, t);
+        return soloHora(inicio) + "–" + soloHora(inicio + operacion.getDuracionAlimentacionH());
+    }
+
+    /**
+     * Mantenimiento preventivo vigente o proximo de la unidad, [inicio, fin) en horas absolutas, o null si el plan no
+     * tiene ninguno. Se calcula desde el plan (mes actual y los dos siguientes: el plan se repite cada dos meses), no
+     * desde los periodos ya cargados en la unidad, que solo cubren los meses que la corrida ya preparo.
+     */
+    private double[] proximoMantenimiento(String idVehiculo, double t) {
+        PlanMantenimiento plan = datos.getMantenimiento();
+        if (plan == null) return null;
+        YearMonth mes = ConversorTiempo.mesDe(t);
+        for (int i = 0; i <= 2; i++) {
+            List<double[]> periodos = plan.periodosDelMes(mes.plusMonths(i)).get(idVehiculo);
+            if (periodos == null) continue;
+            double[] mejor = null;
+            for (double[] p : periodos) if (p[1] > t && (mejor == null || p[0] < mejor[0])) mejor = p;
+            if (mejor != null) return mejor;
+        }
+        return null;
+    }
+
+    /** Reporte de mantenimiento preventivo: una fila por unidad, la que esta en mantenimiento o la mas proxima primero. */
+    public List<DetalleVisual.Mantenimiento> reporteMantenimiento() {
+        return conCandado(() -> {
+            double t = horaActual;
+            List<DetalleVisual.Mantenimiento> filas = new ArrayList<>();
+            for (VehiculoSim vs : vehiculos) {
+                Vehiculo v = vs.getVehiculo();
+                double[] m = proximoMantenimiento(v.getIdVehiculo(), t);
+                boolean enMant = vs.estadoEn(t) == EstadoUnidad.MANTENIMIENTO || (m != null && t >= m[0]);
+                filas.add(new DetalleVisual.Mantenimiento(v.getIdVehiculo(), v.getTipo().getEtiqueta(), v.getAlmacenBase().getNombre(),
+                        vs.estadoEn(t).getEtiqueta(), enMant,
+                        m == null ? null : fecha(m[0]), m == null ? null : fecha(m[1] - 1.0 / 60.0),
+                        m == null ? null : ConversorTiempo.aEpochMs(m[0]), m == null ? null : ConversorTiempo.aEpochMs(m[1])));
+            }
+            filas.sort(Comparator.comparing((DetalleVisual.Mantenimiento f) -> f.inicioMs() == null ? Long.MAX_VALUE : f.inicioMs())
+                    .thenComparing(DetalleVisual.Mantenimiento::unidad));
+            return filas;
         });
     }
 

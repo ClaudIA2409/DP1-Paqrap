@@ -162,4 +162,52 @@ class MotorSimulacionTest {
         assertNotNull(m.detalleVehiculo("TA01"));
         assertNotNull(m.detalleAlmacen("CENTRAL"));
     }
+
+    @Test
+    void alimentacionDelTurnoVigenteYReporteDeMantenimiento() {
+        ParametrosCorrida p = new ParametrosCorrida();
+        p.setEscenario(Escenario.SIMULACION_5D);
+        p.setFechaInicio(LocalDateTime.of(2026, 9, 1, 0, 0));
+        MotorSimulacion m = new MotorSimulacion("prueba-mant", p, FUENTE.datosParaCorrida(), null);
+
+        // 01/09 10:30: TA01 tiene su mantenimiento ese dia (plan publicado, 20260901:TA01) y esta en su almacen
+        m.avanzarHasta(m.getHoraInicio() + 10.5);
+        DetalleVisual.Vehiculo ta01 = m.detalleVehiculo("TA01");
+        assertEquals("Mantenimiento preventivo", ta01.estado());
+        assertEquals("En mantenimiento hasta 01/09/2026 23:59", ta01.proximoMantenimiento());
+        // alimentacion del turno 07-15: TA01 come de 08:00 a 09:00 (ya termino); el historial no la repite
+        assertEquals("08:00–09:00", ta01.alimentacionTurno());
+        assertEquals("Terminada", ta01.alimentacionEstado());
+        assertTrue(ta01.horasAlimentacion().stream().noneMatch(h -> h.startsWith("01/09/2026 08:00")));
+        // TA06 come 13:00-14:00: aun pendiente
+        assertEquals("13:00–14:00", m.detalleVehiculo("TA06").alimentacionTurno());
+        assertEquals("Pendiente", m.detalleVehiculo("TA06").alimentacionEstado());
+        // el estado visual lleva la franja vigente para el tooltip del mapa
+        EstadoVisual ev = m.construirEstadoVisual("EN_CURSO", 160, 10);
+        assertEquals("08:00–09:00", ev.vehiculos().stream().filter(v -> v.id().equals("TA01")).findFirst().orElseThrow().alimentacion());
+
+        // reporte: una fila por unidad; las 4 unidades del 01/09 (TA01, TM01, TB01, TB62) van primero
+        var reporte = m.reporteMantenimiento();
+        assertEquals(ev.vehiculos().size(), reporte.size());
+        assertEquals(java.util.List.of("TA01", "TB01", "TB62", "TM01"), reporte.subList(0, 4).stream().map(DetalleVisual.Mantenimiento::unidad).toList());
+        assertEquals(4, reporte.stream().filter(DetalleVisual.Mantenimiento::enMantenimiento).count());
+        for (String id : java.util.List.of("TM01", "TB01", "TB62")) {
+            assertEquals("Mantenimiento preventivo", m.detalleVehiculo(id).estado(), id + " tambien esta en mantenimiento");
+        }
+        // en el mapa estan en su almacen (sin trayectoria)
+        assertTrue(ev.vehiculos().stream().filter(v -> v.estado().equals("MANTENIMIENTO")).allMatch(v -> v.tray().length == 0));
+        assertEquals(4, ev.vehiculos().stream().filter(v -> v.estado().equals("MANTENIMIENTO")).count());
+        for (int i = 1; i < reporte.size(); i++) {
+            Long a = reporte.get(i - 1).inicioMs(), b = reporte.get(i).inicioMs();
+            assertTrue(b == null || (a != null && a <= b), "ordenado por fecha");
+        }
+
+        // 02/09 10:30: el siguiente mantenimiento de TA01 cae en noviembre (el plan se repite cada dos meses),
+        // aunque la corrida todavia no cargo ese mes
+        m.avanzarHasta(m.getHoraInicio() + 34.5);
+        assertEquals("01/11/2026 00:00", m.detalleVehiculo("TA01").proximoMantenimiento());
+        var fila = m.reporteMantenimiento().stream().filter(f -> f.unidad().equals("TA01")).findFirst().orElseThrow();
+        assertFalse(fila.enMantenimiento());
+        assertEquals("01/11/2026 23:59", fila.fin());
+    }
 }

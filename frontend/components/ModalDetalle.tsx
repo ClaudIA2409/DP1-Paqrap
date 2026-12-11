@@ -246,18 +246,28 @@ export default function ModalDetalle({ seleccion, enCurso, diaADia, verde, ambar
         <Kv pares={[
           ['Almacén base', v.almacenBase],
           ['Turno vigente', v.turnoActual || '—'],
+          // alimentacion del turno vigente (lo que necesita el operador); el historial va plegado debajo
+          ...(v.alimentacionTurno
+            ? [['Alimentación (turno vigente)', <>{v.alimentacionTurno}{v.alimentacionEstado && (
+              <span className={'semaforo-pill ' + (v.alimentacionEstado === 'En curso' ? 'semaforo-ambar' : 'semaforo-gris')}
+                style={{ marginLeft: 8 }}>{v.alimentacionEstado}</span>)}</>] as [string, React.ReactNode]]
+            : []),
           ['Velocidad · costo', `${v.velocidad} km/h · S/ ${v.costoKm.toFixed(2)} por km`],
           ['Posición', `(${numero(v.x, 1)}, ${numero(v.y, 1)}) km`],
           ['Próxima parada', v.proximaParada],
           ['Llegada estimada', v.eta],
           ['Próximo mantenimiento', v.proximoMantenimiento],
           ['Avería', v.averia ?? 'Sin avería'],
-          // la alimentación solo se muestra si la pausa ya ocurrió en la corrida
-          ...(v.horasAlimentacion.length
-            ? [['Pausa de alimentación', v.horasAlimentacion.join(' · ')] as [string, React.ReactNode]]
-            : []),
           ['Acumulado en la corrida', `${v.rutasRealizadas} rutas · ${v.entregas} entregas · ${numero(v.km, 1)} km · ${soles(v.costo)}`],
         ]} />
+        {v.horasAlimentacion.length > 0 && (
+          <details className="historial-plegable">
+            <summary>Historial de alimentación ({v.horasAlimentacion.length})</summary>
+            <ul>
+              {v.horasAlimentacion.map((h) => <li key={h}>{h}</li>)}
+            </ul>
+          </details>
+        )}
         {enCurso && (
           <div className="acciones-modal">
             <span className="hint">Reportar avería:</span>

@@ -92,6 +92,21 @@ export interface VehiculoVisual {
   origen: string;
   /** Rescate pendiente: va a este cruce a trasvasar la carga de una unidad averiada. */
   recojo: RecojoVisual | null;
+  /** Franja de alimentacion del turno vigente (hh:mm–hh:mm); null si no hay pausa configurada. */
+  alimentacion: string | null;
+}
+
+/** Fila del reporte de mantenimiento preventivo (proximo mantenimiento, o el vigente, de una unidad). */
+export interface FilaMantenimiento {
+  unidad: string;
+  tipo: string;
+  almacenBase: string;
+  estado: string;
+  enMantenimiento: boolean;
+  inicio: string | null;
+  fin: string | null;
+  inicioMs: number | null;
+  finMs: number | null;
 }
 
 /** Rescate de la carga de una unidad averiada: lugar, unidad averiada y horas (minutos simulados) del trasvase. */
@@ -226,8 +241,13 @@ export interface DetalleVehiculo {
   carga: number;
   velocidad: number;
   costoKm: number;
+  /** Historial: pausas de alimentacion de turnos anteriores de la corrida, la mas reciente primero. */
   horasAlimentacion: string[];
   turnoActual: string;
+  /** Franja de alimentacion del turno vigente (hh:mm–hh:mm); null si no hay pausa configurada. */
+  alimentacionTurno: string | null;
+  /** Pendiente, En curso o Terminada. */
+  alimentacionEstado: string | null;
   proximoMantenimiento: string;
   averia: string | null;
   ruta: {

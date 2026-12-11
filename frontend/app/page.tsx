@@ -120,11 +120,12 @@ export default function Pagina() {
     setModo(m);
     setPestana('parametros');
     if (!form || !config) return;
+    // En la operacion dia a dia las averias se reportan a mano desde el mapa: las aleatorias empiezan desactivadas
     if (m === 'diaria') {
-      setForm({ ...form, escenario: 'TIEMPO_REAL', fechaInicio: ahoraLima() });
+      setForm({ ...form, escenario: 'TIEMPO_REAL', fechaInicio: ahoraLima(), generarAverias: false });
     } else if (form.escenario === 'TIEMPO_REAL') {
       const def = config.escenarios.find((e) => e.id === 'SIMULACION_5D');
-      setForm({ ...form, escenario: 'SIMULACION_5D', fechaInicio: aInputFecha(def?.fechaInicioPorDefecto ?? '2026-09-01T00:00') });
+      setForm({ ...form, escenario: 'SIMULACION_5D', fechaInicio: aInputFecha(def?.fechaInicioPorDefecto ?? '2026-09-01T00:00'), generarAverias: true });
     }
   };
 
@@ -341,7 +342,9 @@ export default function Pagina() {
             config={config}
             modo={modo}
             form={form}
-            setForm={(f) => setForm(f.escenario === 'TIEMPO_REAL' && form.escenario !== 'TIEMPO_REAL' ? { ...f, fechaInicio: ahoraLima() } : f)}
+            setForm={(f) => setForm(f.escenario === 'TIEMPO_REAL' && form.escenario !== 'TIEMPO_REAL'
+              ? { ...f, fechaInicio: ahoraLima(), generarAverias: false }
+              : f.escenario !== 'TIEMPO_REAL' && form.escenario === 'TIEMPO_REAL' ? { ...f, generarAverias: true } : f)}
             archivos={archivos}
             errorArchivos={errorArchivos}
             bloqueado={enCurso}
