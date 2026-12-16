@@ -113,14 +113,14 @@ class ReglasCursoTest {
     // ---------------- Mantenimiento preventivo ----------------
 
     @Test
-    void elMantenimientoDejaLaUnidadFueraTodoElDiaYSeRepiteCadaDosMeses() throws IOException {
+    void elMantenimientoDejaLaUnidadFuera48HorasYSeRepiteCadaDosMeses() throws IOException {
         ResultadoLectura<RegistroMantenimiento> lectura = PlanMantenimiento.leer(new StringReader("20260901:TA01\n20261003:TB10\n"));
         assertTrue(lectura.esValido());
         PlanMantenimiento plan = PlanMantenimiento.desdeRegistros(lectura.getRegistros());
 
         double[] sep = plan.periodosDelMes(YearMonth.of(2026, 9)).get("TA01").get(0);
         assertEquals(hora(1, 0), sep[0], EPS);
-        assertEquals(sep[0] + 24.0, sep[1], EPS, "de 00:00 a 23:59");
+        assertEquals(sep[0] + 48.0, sep[1], EPS, "48 h desde las 00:00 del dia programado (P19)");
 
         // noviembre repite el plan de septiembre, y diciembre el de octubre
         assertTrue(plan.periodosDelMes(YearMonth.of(2026, 11)).containsKey("TA01"));

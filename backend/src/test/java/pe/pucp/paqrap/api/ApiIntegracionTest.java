@@ -96,7 +96,7 @@ class ApiIntegracionTest {
         Thread.sleep(2500);
         mvc.perform(get("/api/corridas")).andExpect(status().isOk()).andExpect(jsonPath("$[0].tieneCierre").value(true));
 
-        // simulacion de 5 dias: pausar congela el reloj; la velocidad cambia el factor y se acota a x0.25 - x8
+        // simulacion de 5 dias: pausar congela el reloj; la velocidad cambia el factor y se acota a x0.25 - x16
         mvc.perform(post("/api/simulacion/iniciar").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"escenario\":\"SIMULACION_5D\",\"algoritmo\":\"ACO\"}"))
                 .andExpect(status().isOk())
@@ -118,7 +118,7 @@ class ApiIntegracionTest {
         // factor base de 5 dias en 45 min = 160 h/h; a x4 = 640
         mvc.perform(get("/api/simulacion/estado")).andExpect(jsonPath("$.factor").value(640.0));
         mvc.perform(put("/api/simulacion/ritmo").contentType(MediaType.APPLICATION_JSON).content("{\"velocidad\":100}"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.velocidad").value(8.0));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.velocidad").value(16.0));
         mvc.perform(put("/api/simulacion/ritmo").contentType(MediaType.APPLICATION_JSON).content("{\"velocidad\":0}"))
                 .andExpect(status().isBadRequest());
         mvc.perform(put("/api/simulacion/ritmo").contentType(MediaType.APPLICATION_JSON).content("{}"))

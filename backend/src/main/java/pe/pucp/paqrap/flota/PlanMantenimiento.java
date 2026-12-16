@@ -20,7 +20,8 @@ import java.util.regex.Pattern;
  *
  * Archivo mant.preventivo.m1.m2 (por ejemplo mant.preventivo.09.10), una
  * linea por mantenimiento con el formato aaaammdd:TTNN (20260901:TA01).
- * - La unidad no esta disponible ese dia desde las 00:00 hasta las 23:59.
+ * - La unidad no esta disponible por 48 horas desde las 00:00 de ese dia (P19):
+ *   ese dia y el siguiente completos.
  * - El plan vale para dos meses y se repite cada dos meses: si no hay un
  *   registro para el mes pedido, se usan los dias del primer mes del plan en
  *   los meses impares y los del segundo mes en los pares (enero-febrero,
@@ -33,6 +34,9 @@ public class PlanMantenimiento {
     /** Registro del archivo: fecha y codigo de unidad. */
     public record RegistroMantenimiento(YearMonth mes, int dia, String codigoUnidad) {
     }
+
+    /** Horas que la unidad queda fuera de servicio por cada mantenimiento preventivo (P19). */
+    public static final double DURACION_HORAS = 48.0;
 
     private static final Pattern LINEA = Pattern.compile("^(\\d{4})(\\d{2})(\\d{2}):(T[AMB]\\d{2})$");
 
@@ -109,7 +113,7 @@ public class PlanMantenimiento {
             if (dia > mes.lengthOfMonth()) continue;
             double inicio = inicioMes + (dia - 1) * 24.0;
             for (String codigo : e.getValue()) {
-                periodos.computeIfAbsent(codigo, k -> new ArrayList<>()).add(new double[]{inicio, inicio + 24.0});
+                periodos.computeIfAbsent(codigo, k -> new ArrayList<>()).add(new double[]{inicio, inicio + DURACION_HORAS});
             }
         }
         return periodos;

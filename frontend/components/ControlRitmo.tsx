@@ -3,7 +3,7 @@
 import type { EstadoVisual } from '@/lib/tipos';
 
 /** Velocidades disponibles, relativas al ritmo base del escenario (x1 = 5 dias en la duracion objetivo / factor del colapso). */
-export const VELOCIDADES = [0.25, 0.5, 1, 2, 4, 8];
+export const VELOCIDADES = [0.25, 0.5, 1, 2, 4, 8, 16];
 
 export type CambioRitmo = { velocidad?: number; pausada?: boolean };
 

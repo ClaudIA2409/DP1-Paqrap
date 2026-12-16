@@ -228,6 +228,7 @@ public class MotorSimulacion {
         this.proximoCierreDia = inicioDia + 24.0;
 
         YearMonth mes = YearMonth.from(parametros.getFechaInicio());
+        cargarMantenimientoVigente(mes.minusMonths(1));
         cargarMes(mes);
         while (proximaCargaMes <= horaInicio + EPS) cargarMes(ultimoMesCargado.plusMonths(1));
         generarAveriasPorCantidad();
@@ -341,6 +342,21 @@ public class MotorSimulacion {
     // =====================================================================
     // Carga de datos por mes
     // =====================================================================
+
+    /**
+     * Mantenimientos del mes anterior al inicio que siguen vigentes al arrancar: con 48 h, el que empieza el ultimo
+     * dia del mes termina el dia 1 del siguiente.
+     */
+    private void cargarMantenimientoVigente(YearMonth mesAnterior) {
+        Map<String, List<double[]>> periodos = datos.getMantenimiento().periodosDelMes(mesAnterior);
+        for (VehiculoSim vs : vehiculos) {
+            List<double[]> p = periodos.get(vs.getId());
+            if (p == null) continue;
+            List<double[]> vigentes = new ArrayList<>();
+            for (double[] x : p) if (x[1] > horaInicio + EPS) vigentes.add(x);
+            if (!vigentes.isEmpty()) vs.getVehiculo().agregarMantenimiento(vigentes);
+        }
+    }
 
     private void cargarMes(YearMonth mes) {
         double base = ConversorTiempo.inicioDeMes(mes);
@@ -2216,14 +2232,14 @@ public class MotorSimulacion {
 
     /**
      * Mantenimiento preventivo vigente o proximo de la unidad, [inicio, fin) en horas absolutas, o null si el plan no
-     * tiene ninguno. Se calcula desde el plan (mes actual y los dos siguientes: el plan se repite cada dos meses), no
+     * tiene ninguno. Se calcula desde el plan (mes anterior, por los de 48 h que cruzan de mes, el actual y los dos siguientes), no
      * desde los periodos ya cargados en la unidad, que solo cubren los meses que la corrida ya preparo.
      */
     private double[] proximoMantenimiento(String idVehiculo, double t) {
         PlanMantenimiento plan = datos.getMantenimiento();
         if (plan == null) return null;
         YearMonth mes = ConversorTiempo.mesDe(t);
-        for (int i = 0; i <= 2; i++) {
+        for (int i = -1; i <= 2; i++) {
             List<double[]> periodos = plan.periodosDelMes(mes.plusMonths(i)).get(idVehiculo);
             if (periodos == null) continue;
             double[] mejor = null;

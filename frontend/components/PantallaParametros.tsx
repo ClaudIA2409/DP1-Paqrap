@@ -81,6 +81,16 @@ const NOMBRE_TIPO: Record<string, string> = {
   averias: 'Averías programadas',
 };
 
+/**
+ * Preparacion del escenario de colapso para el video: fecha de inicio medida (16/12/2026, mantenimiento de 48 h) para que
+ * el colapso caiga en el dia 5. Solo vale con GA, la semilla fija y los parametros por defecto, por eso el boton los repone.
+ */
+const COLAPSO_VIDEO = {
+  fechaInicio: '2029-03-01T00:00',
+  semilla: 20260902,
+  resultado: 'colapsa el 05/03/2029 a las 04:00 (día 5)',
+};
+
 function duracionTexto(f: ParametrosCorrida): string {
   if (f.escenario === 'SIMULACION_5D') {
     return `${f.diasSimulacion} días simulados en ${f.duracionObjetivoMin} min reales`;
@@ -114,6 +124,28 @@ export default function PantallaParametros(props: Props) {
     setTurnoValido(ok);
     if (ok) setForm({ ...form, operacion: { ...op, horasCambioTurno: horas } });
   };
+
+  // Colapso en el 4.o o 5.o dia: escenario, fecha medida y los parametros con los que se midio
+  const prepararColapso = () => {
+    const p = config.parametrosPorDefecto;
+    const ga = config.algoritmos.find((a) => a.id === 'GA');
+    setForm({
+      ...form,
+      escenario: 'COLAPSO_LOGISTICO',
+      fechaInicio: COLAPSO_VIDEO.fechaInicio,
+      algoritmo: 'GA',
+      semilla: COLAPSO_VIDEO.semilla,
+      factorAceleracionColapso: p.factorAceleracionColapso,
+      ventanaPlanificacionMin: p.ventanaPlanificacionMin,
+      umbralColapsoVencidos: p.umbralColapsoVencidos,
+      umbralColapsoBacklog: p.umbralColapsoBacklog,
+      averiasPorDia: p.averiasPorDia,
+      generarAverias: p.generarAverias,
+      parametrosAlgoritmo: { ...(ga?.parametros ?? {}) },
+      operacion: { ...config.operacionPorDefecto },
+    });
+  };
+  const colapsoListo = form.escenario === 'COLAPSO_LOGISTICO' && form.fechaInicio === COLAPSO_VIDEO.fechaInicio;
 
   const cambiarUmbral = (verde: number, ambar: number) => {
     const v = Math.max(0, Math.min(100, verde));
@@ -218,6 +250,17 @@ export default function PantallaParametros(props: Props) {
             <input type="datetime-local" value={form.fechaInicio ?? ''} disabled={bloqueado || form.escenario === 'TIEMPO_REAL'}
               onChange={(e) => set('fechaInicio', e.target.value)} />
           </label>
+          {props.modo === 'simulacion' && (
+            <div className="preparar-colapso">
+              <button type="button" className="btn btn-sm btn-primary" disabled={bloqueado} onClick={prepararColapso}>
+                Preparar colapso (4–5 días)
+              </button>
+              <span className="hint">
+                {colapsoListo ? `Listo: desde el 01/03/2029 00:00 ${COLAPSO_VIDEO.resultado}. Pulse «Iniciar corrida».`
+                  : 'Cambia a «Simulación hasta el colapso logístico», inicio 01/03/2029 00:00 y repone GA, la semilla y los parámetros por defecto, con los que el colapso cae en el día 5. Usa los archivos publicados.'}
+              </span>
+            </div>
+          )}
           <label>Duración de la corrida
             <input type="text" value={duracionTexto(form)} disabled readOnly />
           </label>

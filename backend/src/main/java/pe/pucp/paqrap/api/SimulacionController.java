@@ -131,7 +131,7 @@ public class SimulacionController {
         return Map.of("mensaje", "Velocidades actualizadas: aplican desde la siguiente ventana de planificación.");
     }
 
-    /** Ritmo de la corrida (5 dias y colapso): velocidad relativa al ritmo base (x0.25 - x8) y pausa/reanudar. */
+    /** Ritmo de la corrida (5 dias y colapso): velocidad relativa al ritmo base (x0.25 - x16) y pausa/reanudar. */
     @PutMapping("/ritmo")
     public Map<String, Object> ritmo(@RequestBody SolicitudRitmo s) {
         Corrida c = simulacion.cambiarRitmo(s.velocidad(), s.pausada());

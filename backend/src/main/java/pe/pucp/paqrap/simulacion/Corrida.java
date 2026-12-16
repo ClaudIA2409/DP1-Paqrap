@@ -29,7 +29,7 @@ public final class Corrida implements Runnable {
     private static final long PASO_MS = 100;
     private static final long PUBLICACION_MS = 250;
     public static final double VELOCIDAD_MIN = 0.25;
-    public static final double VELOCIDAD_MAX = 8.0;
+    public static final double VELOCIDAD_MAX = 16.0;
 
     private final MotorSimulacion motor;
     private final double factor;
@@ -108,7 +108,7 @@ public final class Corrida implements Runnable {
     }
 
     /**
-     * Cambia el ritmo de la corrida: velocidad relativa al ritmo base del escenario (se acota a x0.25 - x8)
+     * Cambia el ritmo de la corrida: velocidad relativa al ritmo base del escenario (se acota a x0.25 - x16)
      * y/o pausa. Un valor nulo deja ese aspecto como esta.
      */
     public void cambiarRitmo(Double nuevaVelocidad, Boolean nuevaPausa) {

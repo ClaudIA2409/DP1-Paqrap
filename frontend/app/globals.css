@@ -180,6 +180,8 @@ input[type="checkbox"] { display: inline-block; width: auto; margin: 0 6px 0 0; 
 .turnos-list li { border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; font-size: 12.5px; background: #fbfcfe; }
 .turnos-list b { color: var(--navy-dark); }
 .start-bar { display: flex; align-items: center; gap: 14px; margin-top: 18px; flex-wrap: wrap; }
+.preparar-colapso { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 4px 0 12px; }
+.preparar-colapso .hint { flex: 1 1 220px; }
 details.avanzado summary { cursor: pointer; font-weight: 700; color: var(--navy-dark); font-size: 13px; text-transform: uppercase; letter-spacing: .03em; }
 details.avanzado[open] summary { margin-bottom: 12px; }
 /* Umbrales del semaforo: una fila por color, valores alineados */
